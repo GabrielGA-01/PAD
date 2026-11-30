@@ -1,0 +1,339 @@
+\documentclass[12pt,letterpaper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\IfFileExists{brazil.ldf}{\usepackage[brazil]{babel}}{%
+  \AtBeginDocument{\renewcommand{\figurename}{Figura}\renewcommand{\tablename}{Tabela}}}
+\usepackage{mathptmx}
+\usepackage[letterpaper,margin=1in]{geometry}
+\usepackage{graphicx}
+\usepackage[table]{xcolor}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{array,tabularx,booktabs,makecell}
+\usepackage{amsmath}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{setspace}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\Universidade}{UNIVERSIDADE FEDERAL DE SÃO PAULO}
+\newcommand{\Campus}{CAMPUS SÃO JOSÉ DOS CAMPOS}
+\newcommand{\Instituto}{INSTITUTO DE CIÊNCIA E TECNOLOGIA}
+\newcommand{\Titulo}{Atividade de Programação 3 -- Escalabilidade e eficiência energética em ambientes distribuídos e híbridos com MPI e MPI+OpenMP}
+\newcommand{\AutorA}{ARISSA YUMI CHIKAMI}
+\newcommand{\AutorB}{GABRIEL GARCIA DE ALMEIDA}
+\newcommand{\Disciplina}{PROGRAMAÇÃO DE ALTO DESEMPENHO}
+\newcommand{\Professor}{Prof. Dr. Álvaro Luiz Fazenda}
+\newcommand{\Cidade}{SÃO JOSÉ DOS CAMPOS}
+\newcommand{\Ano}{2026}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\onehalfspacing
+\pagestyle{plain}
+
+\titleformat{\section}{\normalfont\fontsize{17}{20}\bfseries}{\thesection.}{0.4em}{}
+\titleformat{\subsection}{\normalfont\fontsize{17}{20}\bfseries}{\thesubsection}{0.4em}{}
+\titlespacing*{\section}{0pt}{16pt}{6pt}
+\titlespacing*{\subsection}{0pt}{16pt}{6pt}
+\titleformat{\subsubsection}{\normalfont\large\bfseries}{\thesubsubsection}{0.4em}{}
+
+\setlist[itemize]{label=$\bullet$,leftmargin=2.2em,itemsep=2pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=2.2em,itemsep=2pt,topsep=2pt}
+
+\definecolor{gridgray}{RGB}{190,190,190}
+\arrayrulecolor{gridgray}
+\setlength{\arrayrulewidth}{0.8pt}
+\renewcommand{\arraystretch}{1.5}
+\captionsetup{font=small,labelfont=bf,labelsep=period}
+
+\newcommand{\figura}[3][0.95\textwidth]{%
+  \begin{figure}[H]
+    \centering
+    \IfFileExists{imagens/#2}{\includegraphics[width=#1]{imagens/#2}}{%
+      \fbox{\parbox[c][6cm][c]{0.9\textwidth}{\centering\textit{[Figura: \detokenize{#2}]}}}}
+    \caption{#3}
+  \end{figure}}
+
+\begin{document}
+
+\begin{titlepage}
+  \thispagestyle{empty}
+  \centering
+  \singlespacing
+  \vspace*{0.3cm}
+
+  \IfFileExists{imagens/Logo_Unifesp.png}{%
+    \includegraphics[width=0.22\textwidth]{imagens/Logo_Unifesp.png}}{%
+    \fbox{\parbox[c][2.6cm][c]{4.8cm}{\centering\textit{[logo UNIFESP]}}}}
+
+  \vspace{1.2cm}
+  {\large\bfseries \Universidade\\ \Campus\\ \Instituto\par}
+  \vspace{1.2cm}
+  {\large\bfseries \Titulo\par}
+  \vspace{3.8cm}
+  {\large \AutorA\par}
+  \vspace{0.5cm}
+  {\large \AutorB\par}
+  \vspace{1.8cm}
+  {\large\bfseries \Disciplina\par}
+  {\large \Professor\par}
+  \vfill
+  {\large\bfseries \Cidade\\ \Ano\par}
+  \vspace{1.5cm}
+\end{titlepage}
+
+\setcounter{page}{2}
+
+\section{Introdução}
+
+O problema estudado é a aplicação repetida de um stencil gaussiano 3$\times$3 sobre uma matriz quadrada de dimensão $N\times N$. Cada elemento interno utiliza os elementos das linhas superior, central e inferior e das três colunas adjacentes. Nas bordas, a implementação utiliza a política \texttt{BORDER\_REPLICATE}, copiando ou clampeando os pixels necessários.
+
+Os experimentos foram construídos a partir da convolução por linhas usada como base. O \texttt{5\_conv\_omp.cpp} fornece a referência paralela em memória compartilhada por OpenMP, enquanto o \texttt{6\_conv\_mpi\_omp.cpp} mantém esse kernel por linhas e o combina com MPI. Assim, a implementação MPI é o resultado da expansão da base vetorizada, com decomposição por faixas horizontais.
+
+\section{Metodologia}
+
+\subsection{Implementação OpenMP de referência}
+
+O \texttt{5\_conv\_omp.cpp} implementa o stencil em memória compartilhada. O interior da imagem é percorrido por linhas:
+
+\begin{verbatim}
+#pragma omp parallel
+{
+  #pragma omp for schedule(static)
+  for (int i = 1; i < N - 1; i++)
+    ...
+}
+\end{verbatim}
+
+O laço externo distribui as linhas entre threads, e o laço interno sobre as colunas utiliza \texttt{\#pragma omp simd}. Dessa forma, as threads exploram paralelismo entre linhas, enquanto a SIMD explora paralelismo de dados dentro de cada linha. As bordas superior, inferior e laterais são tratadas separadamente.
+
+Essa implementação é considerada a referência OpenMP da etapa anterior e a base paralela do código híbrido desenvolvido na AP3.
+
+\subsection{Ambiente e topologia dos testes}
+
+Os experimentos foram executados em Ubuntu/WSL com um processador Intel(R) Core(TM) i5-1035G1 a 1,00 GHz, arquitetura x86\_64, 8 CPUs lógicas, 4 núcleos físicos e 8 GB de memória instalada. O processador suporta AVX, AVX2 e AVX-512, e a compilação híbrida foi realizada com \texttt{mpic++ -O3 -mavx2 -fopenmp}.
+
+O código usa OpenMPI por meio de \texttt{mpirun --oversubscribe --bind-to none}. Como a execução foi realizada em uma única máquina, as mensagens MPI são processadas dentro do ambiente local compartilhado e não representam uma rede física entre nós distintos. As threads OpenMP são vinculadas ao ambiente \texttt{OMP\_PROC\_BIND=close} e \texttt{OMP\_PLACES=cores}.
+
+O script gera as quantidades a partir das CPUs detectadas por \texttt{nproc}, também incluindo o número de núcleos físicos fornecido por \texttt{lscpu}. As combinações são limitadas pela condição $P\times T\leq 8$. Dessa forma, cada cenário compara uma distribuição entre processos MPI e threads OpenMP dentro da mesma capacidade lógica disponível.
+
+\subsection{Decomposição MPI}
+
+No \texttt{6\_conv\_mpi\_omp.cpp}, a matriz global é dividida em $P$ faixas horizontais contíguas. A faixa atribuída ao processo \texttt{rank} possui \texttt{nr} linhas locais. Além dessas linhas, o processo reserva duas linhas adicionais:
+
+\begin{itemize}
+  \item índice 0: linha fantasma (\textit{halo}) superior;
+  \item índices $1,\ldots,\texttt{nr}$: linhas locais;
+  \item índice $\texttt{nr}+1$: linha fantasma (\textit{halo}) inferior.
+\end{itemize}
+
+O processo precisa das linhas de fronteira dos vizinhos para calcular a primeira e a última linhas locais. Os halos são trocados a cada iteração por MPI. Nas bordas externas da imagem global, o halo é preenchido com cópia da linha própria correspondente à política \texttt{BORDER\_REPLICATE}.
+
+\subsection{Primitivas MPI e modos de comunicação}
+
+A troca usa \texttt{MPI\_Irecv} e \texttt{MPI\_Isend} para publicar quatro mensagens assíncronas por processo:
+
+\begin{itemize}
+  \item recebimento do halo superior;
+  \item recebimento do halo inferior;
+  \item envio da última linha local;
+  \item envio da primeira linha local.
+\end{itemize}
+
+São comparados dois modos:
+
+\begin{itemize}
+  \item \textbf{Modo 0 -- bloqueante:} o processo executa \texttt{MPI\_Waitall} e aguarda a troca completa antes de aplicar o stencil em todas as linhas locais.
+  \item \textbf{Modo 1 -- sobreposição:} o processo inicia a comunicação assíncrona e aplica o stencil às linhas internas, que não dependem dos halos. Em seguida, executa \texttt{MPI\_Waitall} e calcula a primeira e a última linhas locais.
+\end{itemize}
+
+Os processos mantêm o modelo híbrido apenas nas combinações em que $P>1$ e $T>1$. Para $P>1$ e $T=1$, a execução é MPI pura; para $P=1$ e $T>1$, ela corresponde à versão OpenMP de uma faixa que ocupa o domínio completo.
+
+\subsection{Stencil, validação e medição}
+
+O kernel \texttt{conv\_rows} calcula as linhas no intervalo informado, preservando o percurso por linhas e a vetorização das colunas. A máscara utilizada é:
+\[
+M=\frac{1}{16}
+\begin{bmatrix}
+1 & 2 & 1\\
+2 & 4 & 2\\
+1 & 2 & 1
+\end{bmatrix}.
+\]
+
+Antes da região medida, o programa executa um passo de aquecimento e compara o resultado local com uma versão serial da mesma faixa. A diferença máxima é reduzida com \texttt{MPI\_Reduce}. Ao final, um checksum global confirma a consistência dos resultados.
+
+Cada execução aplica o stencil \texttt{iters=50} vezes. Para cada combinação de $N$, $P$, $T$, modo e repetição, o CSV registra:
+
+\begin{itemize}
+  \item tempo total medido por \texttt{MPI\_Wtime};
+  \item tempo médio de comunicação por iteração;
+  \item energia e potência médias;
+  \item MFLOPS;
+  \item diferença máxima em relação à referência serial;
+  \item checksum da imagem final.
+\end{itemize}
+
+As cinco repetições foram agrupadas no script \texttt{analisar\_mpi\_omp\_1.1.py}. Os gráficos e a tabela resumida usam médias, desvio-padrão, speedup relativo à configuração $P=1$, $T=1$ da mesma dimensão e modo, $S=T_{1,1}/T_{P,T}$, eficiência $E=S/(P\times T)$ e métricas de eficiência energética.
+
+A potência e a energia presentes no CSV analisado foram obtidas por integração com o log HWiNFO64. O script \texttt{integrar\_hwinfo.py} cruza cada execução com o intervalo de início e fim registrado pelo benchmark e calcula a potência média a partir do sensor de CPU Package. A energia por iteração é calculada como $E=P_{\mathrm{media}}\times t_{\mathrm{iteracao}}$. Alternativamente, o executável C++ pode medir o consumo pelo Intel RAPL, lendo os contadores em \texttt{/sys/class/powercap/intel-rapl:*} e somando um leitor por nó ou domínio compartilhado; caso os contadores não estejam disponíveis, registra o valor $-1$.
+
+\subsection{Cenários avaliados}
+
+Foram utilizados $N=8192$ e $N=16384$, com os modos 0 e 1 do benchmark registrado. Para $N=8192$, foram testados $P\in\{1,2,4,6,8,12\}$ e $T\in\{1,2,4,6,8,12\}$ nas combinações registradas. Para $N=16384$, a execução foi limitada a $P=1$ e $T\in\{1,2,4,6,8,12\}$.
+
+Esse conjunto permite observar:
+
+\begin{itemize}
+  \item escalabilidade da OpenMP em uma faixa única;
+  \item escalabilidade forte do MPI puro em $N=8192$, mantendo fixa a dimensão da imagem enquanto $P$ aumenta;
+  \item distribuições híbridas e a troca entre processos e threads dentro do limite de 8 CPUs lógicas;
+  \item configurações híbridas $P\times T$ em $N=8192$;
+  \item impacto da troca de halos;
+  \item efeito da sobreposição entre comunicação assíncrona e cálculo;
+  \item consumo energético e desempenho por Joule.
+\end{itemize}
+
+\section{Resultados}
+
+\subsection{Tempo de execução}
+
+\figura{ap3_tempo_mpi_puro.png}{Tempo médio da versão MPI pura para $N=8192$, mostrado em barras verticais, mantendo uma thread por processo.}
+\figura{ap3_tempo_openmp.png}{Tempo médio com $P=1$, mostrado em barras verticais para cada quantidade de threads OpenMP.}
+\figura{ap3_tempo.png}{Tempo médio em barras verticais por distribuição explícita $P\times T$, distinguindo diferentes combinações com o mesmo número total de trabalhadores.}
+
+O gráfico geral não usa apenas o produto $P\times T$ no eixo horizontal. Cada categoria identifica explicitamente a distribuição, como $P=1$, $T=4$ e $P=2$, $T=2$, evitando a superposição de pontos com $P\times T=4$.
+
+Para $N=8192$ e modo 0, o menor tempo obtido foi 0,056905 s em $P=1$, $T=4$. Essa configuração corresponde à execução OpenMP no processo único. O tempo aumentou para 0,059559 s em $T=8$ e 0,061161 s em $T=12$, mostrando saturação após quatro threads.
+
+No modo 1, o menor tempo registrado para $N=8192$ foi 0,056406 s em $P=1$, $T=4$. As médias com 6 e 8 threads permaneceram próximas, com 0,056495 s e 0,057135 s, respectivamente.
+
+Na versão MPI pura, o modo 0 levou 0,105315 s em $P=1$, $T=1$ e 0,070160 s com $P=2$, $T=1$, uma redução média relevante. Porém, com $P=12$ o tempo voltou a 0,102321 s. O modo 1 apresentou 0,086086 s em $P=1$, $T=1$, 0,073513 s com $P=2$, $T=1$ e 0,094063 s com $P=12$, $T=1$.
+
+Para $N=16384$, o menor tempo médio no modo 0 foi 0,574846 s em $P=1$, $T=8$; no modo 1 foi 0,568408 s em $P=1$, $T=12$. Os resultados apresentam desvio-padrão elevado em várias combinações, especialmente em $P=1$, $T=2$, onde o modo 1 variou em média 13,284604 s com desvio de 10,029788 s. Por isso, pequenas diferenças individuais não devem ser interpretadas isoladamente.
+
+\subsection{Comunicação MPI}
+
+\figura{ap3_comunicacao.png}{Tempo médio de comunicação por iteração em função de $P\times T$.}
+
+Para $P=1$, o tempo de comunicação foi próximo de zero em todas as threads. Em $N=8192$, o modo 0 passou de 0,004469 s por iteração com $P=2$, $T=1$ para 0,086711 s com $P=12$, $T=1$. O modo 1 apresentou 0,004784 s em $P=2$, $T=1$ e 0,079589 s em $P=12$, $T=1$.
+
+Esse crescimento demonstra que o \textit{speedup} foi limitado pelo custo dos halos. Quando a matriz é dividida em mais faixas, cada processo calcula menos linhas, mas precisa iniciar mensagens MPI e sincronizar quatro solicitações por iteração. A comunicação torna-se proporcionalmente mais relevante em relação ao cálculo local.
+
+\subsection{Modo bloqueante versus sobreposição}
+
+\figura{ap3_comparacao_modos.png}{Comparação entre o modo bloqueante 0 e o modo assíncrono sobreposto 1.}
+
+No modo 1, a comunicação pode ser realizada enquanto as linhas internas são processadas. O objetivo é ocultar parte da latência MPI. Para $N=8192$, os dois modos tiveram resultados próximos em quatro threads: 0,056905 s no modo 0 e 0,056406 s no modo 1.
+
+Em configurações MPI com $P>1$, não há vantagem consistente do modo 1:
+
+\begin{itemize}
+  \item em $P=2$, $T=1$, o modo 0 levou 0,070160 s e o modo 1 levou 0,073513 s;
+  \item em $P=2$, $T=2$, o modo 0 levou 0,064397 s e o modo 1 levou 0,062495 s;
+  \item em $P=6$, $T=2$, o modo 0 levou 0,085848 s e o modo 1 levou 0,098349 s.
+\end{itemize}
+
+Assim, a sobreposição depende do balanço entre tempo de comunicação, volume interno calculado e overhead de troca assíncrona. Ela não elimina o custo do \texttt{MPI\_Waitall}: a implementação ainda aguarda os halos antes das linhas de fronteira.
+
+\subsection{Speedup e eficiência paralela}
+
+\figura{ap3_speedup.png}{Speedup interno em relação à configuração $P=1$, $T=1$ da mesma dimensão e modo.}
+\figura{ap3_eficiencia.png}{Eficiência paralela $S/(P\times T)$.}
+
+Para $N=8192$, o speedup do modo 0 atingiu 1,85$\times$ em $P=1$, $T=4$ e 1,794$\times$ em $P=2$, $T=4$. A eficiência caiu de 89,27\% em $P=1$, $T=2$ para 8,58\% em $P=12$, $T=1$. No modo 1, o melhor speedup com $N=8192$ foi 1,526$\times$ em $P=1$, $T=4$.
+
+Os melhores ganhos absolutos surgem em OpenMP ou em distribuições híbridas pequenas. Configurar muitos processos reduz o trabalho por processo e aumenta a fração sequencial associada a comunicação e espera.
+
+Na execução, o speedup foi calculado tomando como referência $P=1$, $T=1$, e não a versão sequencial ou a melhor configuração OpenMP da atividade anterior. Portanto, os valores mostrados neste relatório não correspondem ao speedup absoluto solicitado pela AP3. Esse cálculo deve ser corrigido em uma nova execução que mantenha o mesmo $N$, a mesma entrada aleatória e o mesmo protocolo de medição para a referência serial, para o OpenMP e para o MPI.
+
+Na mesma quantidade total de trabalhadores, distribuições diferentes podem ser comparadas, por exemplo $P=2$, $T=2$, $P=4$, $T=1$, $P=1$, $T=4$. Em $N=8192$ e modo 0, os tempos médios correspondentes são respectivamente 0,064397 s, 0,082808 s e 0,056905 s. Assim, concentrar o paralelismo em quatro threads de um único processo foi mais rápido do que subdividir o domínio em quatro processos ou em dois processos com duas threads.
+
+\begin{table}[H]
+  \centering
+  \small
+  \caption{Melhores tempos por dimensão e modo de comunicação.}
+  \renewcommand{\arraystretch}{1.35}
+  \begin{tabular}{|c|c|c|c|c|c|c|}
+    \hline
+    $\mathbf{N}$ & \textbf{Modo} & $\mathbf{P}$ & $\mathbf{T}$ & \textbf{Tempo médio (s)} & \textbf{Speedup} & \textbf{Eficiência} \\
+    \hline
+    8192 & 0 & 1 & 4 & 0,056905 & 1,85$\times$ & 46,27\% \\
+    \hline
+    8192 & 1 & 1 & 4 & 0,056406 & 1,53$\times$ & 38,15\% \\
+    \hline
+    16384 & 0 & 1 & 8 & 0,574846 & 9,33$\times$ & 116,58\% \\
+    \hline
+    16384 & 1 & 1 & 12 & 0,568408 & 11,95$\times$ & 99,59\% \\
+    \hline
+  \end{tabular}
+\end{table}
+
+Os speedups maiores em $N=16384$ devem ser interpretados com cautela por apresentarem desvios elevados. Além disso, eficências acima de 100\% indicam variações favoráveis em relação ao caso base medido, não uma garantia de escalabilidade ideal.
+
+\subsection{Desempenho computacional}
+
+\figura{ap3_mflops.png}{Taxa de processamento em MFLOPS por configuração.}
+
+Para $N=8192$, o modo 0 atingiu 20.244 MFLOPS em $P=1$, $T=4$, enquanto o modo 1 atingiu 20.375 MFLOPS na mesma combinação. Com $P=12$, $T=1$, os resultados caíram para 11.879 MFLOPS no modo 0 e 12.191 MFLOPS no modo 1.
+
+Para $N=16384$, o modo 0 alcançou 8076 MFLOPS em $P=1$, $T=8$ e o modo 1 alcançou 8093 MFLOPS em $P=1$, $T=12$. Essas taxas acompanham a redução do tempo médio, mas não eliminam o efeito das variações entre repetições.
+
+\subsection{Energia e eficiência energética}
+
+\figura{ap3_potencia.png}{Potência média registrada por execução.}
+\figura{ap3_energia.png}{Energia média por execução.}
+\figura{ap3_mflops_w.png}{Eficiência energética em MFLOPS por Watt.}
+\figura{ap3_mflops_j.png}{Eficiência energética em MFLOPS por Joule.}
+\figura{ap3_pixels_j.png}{Pixels processados por Joule.}
+
+Para $N=8192$, a potência média integrada do HWiNFO64 ficou próxima de 10 W em todas as configurações. A energia foi determinada principalmente pelo tempo: em $P=1$, $T=4$, o modo 0 consumiu 0,577830 J e o modo 1 consumiu 0,580744 J. Essas métricas são provenientes do sensor de potência da CPU Package registrado pelo HWiNFO64 dentro da janela temporal de cada execução; elas não representam a soma direta de medidores por processo MPI.
+
+As maiores eficiências em MFLOPS/W dessa dimensão ocorreram nas configurações de OpenMP com poucas threads. O modo 0 atingiu 1993 MFLOPS/W em $P=1$, $T=4$, com 35.035 MFLOPS/J. O modo 1 atingiu 1979 MFLOPS/W e 35.084 MFLOPS/J na mesma faixa de threads.
+
+Para $N=16384$, o modo 0 consumiu 5,744559 J em $P=1$, $T=8$, atingindo 1406 MFLOPS/J. O modo 1 consumiu 5,677610 J em $P=1$, $T=12$, atingindo 1425 MFLOPS/J.
+
+\section{Erros e limitações da execução}
+
+A execução apresentou os seguintes erros e omissões experimentais:
+
+\begin{itemize}
+  \item Não foram coletados e registrados contadores de falhas de cache L1, L2 e L3. As opções de medição não foram ativadas de forma adequada nos resultados finais, de modo que não é possível atribuir diferenças de tempo a níveis específicos da hierarquia de cache.
+
+  \item Não foi repetida uma campanha completa da versão OpenMP da atividade anterior com a mesma entrada, quantidade de iterações e protocolo de energia utilizado pela AP3. Além disso, a referência \texttt{conv\_ref} foi usada apenas para validação local e não foi incorporada como linha de base temporizada no speedup final.
+
+  \item O speedup foi calculado pelo script com a configuração $P=1$, $T=1$ como base. Essa escolha simplificou o relatório, mas não corresponde à referência sequencial solicitada pela atividade.
+
+  \item A execução foi realizada apenas em uma máquina compartilhada com \texttt{mpirun --oversubscribe --bind-to none}. Assim, a atividade não avaliou comunicação entre nós físicos diferentes nem distribuições reais em um cluster.
+
+  \item Para $N=16384$, o experimento ficou limitado a $P=1$. A paralelização MPI e as distribuições híbridas não foram exercidas nessa dimensão, impedindo uma análise comparável da escalabilidade forte nos dois tamanhos de entrada.
+
+  \item O ambiente apresentou elevada variabilidade em várias repetições de $N=16384$, especialmente em $P=1$, $T=2$ no modo 1. O procedimento não incluiu uma validação suficiente da estabilidade do sistema nem descarte documentado de medições anômalas.
+
+  \item Os resultados de potência e energia foram obtidos pela integração com o HWiNFO64, mas o executável C++ também possui a alternativa RAPL. Os dois mecanismos não foram padronizados em uma única metodologia durante a execução, deixando a origem da medição final menos clara.
+\end{itemize}
+
+\section{Conclusões}
+
+\begin{enumerate}
+  \item O stencil foi decomposto por faixas horizontais de linhas. MPI tratou a comunicação de halos entre processos, OpenMP distribuiu as linhas locais e SIMD vetorizou as colunas internas.
+
+  \item A melhor configuração de menor tempo para $N=8192$ foi $P=1$, $T=4$: 0,056905 s no modo bloqueante e 0,056406 s no modo sobreposto.
+
+  \item Para $N=8192$, o MPI puro apresentou ganho com dois processos, mas perdeu eficiência com o aumento de $P$. O tempo de comunicação cresceu até 0,086711 s por iteração no modo 0 com $P=12$, indicando que o custo dos halos dominou o cálculo local.
+
+  \item O modo de sobreposição não foi superior em todas as configurações. Ele evitou parte da espera em casos com linhas internas suficientes, mas as linhas de fronteira continuaram aguardando os halos.
+
+  \item A eficiência energética acompanhou o tempo de execução. As menores energias foram obtidas nas configurações que reduziram o tempo sem elevar excessivamente a potência, especialmente em $P=1$, $T=4$ para $N=8192$.
+
+  \item A execução permite comparar tempo, comunicação, speedup relativo, eficiência, MFLOPS, potência e energia dentro do benchmark realizado.
+
+  \item Os resultados de potência e energia utilizaram o HWiNFO64 integrado pelas janelas temporais das execuções. A falta de uniformidade com o mecanismo RAPL precisa ser corrigida antes de publicar conclusões definitivas de consumo.
+
+  \item Os speedups reportados são relativos à configuração $P=1$, $T=1$ do mesmo $N$ e modo. Durante a atividade, não foi realizada uma comparação temporizada com o speedup absoluto em relação à referência sequencial ou ao melhor OpenMP da AP2.
+\end{enumerate}
+
+\end{document}
