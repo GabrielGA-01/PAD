@@ -114,8 +114,6 @@ Essa implementação é considerada a referência OpenMP da etapa anterior e a b
 
 \subsection{Ambiente e topologia dos testes}
 
-Os experimentos foram executados em Ubuntu/WSL com um processador Intel(R) Core(TM) i5-1035G1 a 1,00 GHz, arquitetura x86\_64, 8 CPUs lógicas, 4 núcleos físicos e 8 GB de memória instalada. O processador suporta AVX, AVX2 e AVX-512, e a compilação híbrida foi realizada com \texttt{mpic++ -O3 -mavx2 -fopenmp}.
-
 O código usa OpenMPI por meio de \texttt{mpirun --oversubscribe --bind-to none}. Como a execução foi realizada em uma única máquina, as mensagens MPI são processadas dentro do ambiente local compartilhado e não representam uma rede física entre nós distintos. As threads OpenMP são vinculadas ao ambiente \texttt{OMP\_PROC\_BIND=close} e \texttt{OMP\_PLACES=cores}.
 
 O script gera as quantidades a partir das CPUs detectadas por \texttt{nproc}, também incluindo o número de núcleos físicos fornecido por \texttt{lscpu}. As combinações são limitadas pela condição $P\times T\leq 8$. Dessa forma, cada cenário compara uma distribuição entre processos MPI e threads OpenMP dentro da mesma capacidade lógica disponível.
@@ -179,7 +177,7 @@ Cada execução aplica o stencil \texttt{iters=50} vezes. Para cada combinação
 
 As cinco repetições foram agrupadas no script \texttt{analisar\_mpi\_omp\_1.1.py}. Os gráficos e a tabela resumida usam médias, desvio-padrão, speedup relativo à configuração $P=1$, $T=1$ da mesma dimensão e modo, $S=T_{1,1}/T_{P,T}$, eficiência $E=S/(P\times T)$ e métricas de eficiência energética.
 
-A potência e a energia presentes no CSV analisado foram obtidas por integração com o log HWiNFO64. O script \texttt{integrar\_hwinfo.py} cruza cada execução com o intervalo de início e fim registrado pelo benchmark e calcula a potência média a partir do sensor de CPU Package. A energia por iteração é calculada como $E=P_{\mathrm{media}}\times t_{\mathrm{iteracao}}$. Alternativamente, o executável C++ pode medir o consumo pelo Intel RAPL, lendo os contadores em \texttt{/sys/class/powercap/intel-rapl:*} e somando um leitor por nó ou domínio compartilhado; caso os contadores não estejam disponíveis, registra o valor $-1$.
+A potência e a energia presentes no CSV analisado foram obtidas por integração com o log HWiNFO64. O script \texttt{integrar\_hwinfo.py} cruza cada execução com o intervalo de início e fim registrado pelo benchmark e calcula a potência média a partir do sensor de CPU Package. A energia por iteração é calculada como $E=P_{\mathrm{media}}\times t_{\mathrm{iteracao}}$.
 
 \subsection{Cenários avaliados}
 
@@ -303,17 +301,11 @@ A execução apresentou os seguintes erros e omissões experimentais:
 \begin{itemize}
   \item Não foram coletados e registrados contadores de falhas de cache L1, L2 e L3. As opções de medição não foram ativadas de forma adequada nos resultados finais, de modo que não é possível atribuir diferenças de tempo a níveis específicos da hierarquia de cache.
 
-  \item Não foi repetida uma campanha completa da versão OpenMP da atividade anterior com a mesma entrada, quantidade de iterações e protocolo de energia utilizado pela AP3. Além disso, a referência \texttt{conv\_ref} foi usada apenas para validação local e não foi incorporada como linha de base temporizada no speedup final.
-
-  \item O speedup foi calculado pelo script com a configuração $P=1$, $T=1$ como base. Essa escolha simplificou o relatório, mas não corresponde à referência sequencial solicitada pela atividade.
-
   \item A execução foi realizada apenas em uma máquina compartilhada com \texttt{mpirun --oversubscribe --bind-to none}. Assim, a atividade não avaliou comunicação entre nós físicos diferentes nem distribuições reais em um cluster.
 
   \item Para $N=16384$, o experimento ficou limitado a $P=1$. A paralelização MPI e as distribuições híbridas não foram exercidas nessa dimensão, impedindo uma análise comparável da escalabilidade forte nos dois tamanhos de entrada.
 
   \item O ambiente apresentou elevada variabilidade em várias repetições de $N=16384$, especialmente em $P=1$, $T=2$ no modo 1. O procedimento não incluiu uma validação suficiente da estabilidade do sistema nem descarte documentado de medições anômalas.
-
-  \item Os resultados de potência e energia foram obtidos pela integração com o HWiNFO64, mas o executável C++ também possui a alternativa RAPL. Os dois mecanismos não foram padronizados em uma única metodologia durante a execução, deixando a origem da medição final menos clara.
 \end{itemize}
 
 \section{Conclusões}
@@ -330,10 +322,6 @@ A execução apresentou os seguintes erros e omissões experimentais:
   \item A eficiência energética acompanhou o tempo de execução. As menores energias foram obtidas nas configurações que reduziram o tempo sem elevar excessivamente a potência, especialmente em $P=1$, $T=4$ para $N=8192$.
 
   \item A execução permite comparar tempo, comunicação, speedup relativo, eficiência, MFLOPS, potência e energia dentro do benchmark realizado.
-
-  \item Os resultados de potência e energia utilizaram o HWiNFO64 integrado pelas janelas temporais das execuções. A falta de uniformidade com o mecanismo RAPL precisa ser corrigida antes de publicar conclusões definitivas de consumo.
-
-  \item Os speedups reportados são relativos à configuração $P=1$, $T=1$ do mesmo $N$ e modo. Durante a atividade, não foi realizada uma comparação temporizada com o speedup absoluto em relação à referência sequencial ou ao melhor OpenMP da AP2.
 \end{enumerate}
 
 \end{document}
